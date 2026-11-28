@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f1e9">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ratings">
+  <meta name="description" content="Rate the books you read, the movies you watch and the plays you see.">
+  <title>Ratings</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/ratings-180.png">
+  <link rel="icon" type="image/png" href="icons/ratings-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Light or dark before the first paint (the choice is in Settings).
+    (() => {
+      let pref = "system";
+      try { pref = localStorage.getItem("ratings-theme") || "system"; } catch { /* Storage blocked. */ }
+      const dark = pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js" defer></script>
+  <script src="auth.js" defer></script>
+  <script src="lookup.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body class="is-loading">
+
+  <!-- ============ Sign-in ============ -->
+  <section class="auth-screen" id="auth-screen" hidden>
+    <div class="auth-card">
+      <div class="auth-collage" aria-hidden="true">
+        <span class="deco deco-1"><span data-icon="book"></span></span>
+        <span class="deco deco-2"><span data-icon="movie"></span></span>
+        <span class="deco deco-3"><span data-icon="play"></span></span>
+        <span class="deco-star">★</span>
+      </div>
+      <div class="auth-brand">
+        <img src="icons/ratings-192.png" width="36" height="36" alt="">
+        <span>Ratings</span>
+      </div>
+
+      <div id="auth-welcome">
+        <h1>Everything you've read, watched and seen</h1>
+        <p class="auth-lead">Rate books, movies and plays, write a few thoughts, and keep a list of what's next.</p>
+        <ul class="auth-features">
+          <li><span class="feature-icon" data-icon="book"></span><div><strong>Books</strong><p>Covers fill in as you type the title.</p></div></li>
+          <li><span class="feature-icon" data-icon="movie"></span><div><strong>Movies</strong><p>Half-star ratings and a short review.</p></div></li>
+          <li><span class="feature-icon" data-icon="play"></span><div><strong>Plays</strong><p>Remember the theater and the night you went.</p></div></li>
+        </ul>
+        <button class="primary-button" type="button" id="auth-start">Get started</button>
+        <button class="link-button" type="button" id="auth-have-account">I already have an account</button>
+        <button class="quiet-button" type="button" id="auth-guest">Continue without an account</button>
+      </div>
+
+      <form id="auth-form" hidden novalidate>
+        <h1 id="auth-title">Create your account</h1>
+        <p class="auth-lead" id="auth-lead">Your Planner account works here too.</p>
+        <div class="auth-tabs" role="tablist" id="auth-tabs">
+          <button type="button" role="tab" data-mode="signup" aria-selected="true">Create account</button>
+          <button type="button" role="tab" data-mode="signin" aria-selected="false">Sign in</button>
+        </div>
+        <label class="field" id="auth-name-field">
+          <span>Your name</span>
+          <input type="text" id="auth-name" autocomplete="given-name" maxlength="60" placeholder="First name">
+        </label>
+        <label class="field">
+          <span>Email</span>
+          <input type="email" id="auth-email" autocomplete="email" required placeholder="you@example.com">
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" id="auth-password" autocomplete="new-password" required minlength="6" placeholder="At least 6 characters">
+        </label>
+        <p class="form-error" id="auth-error" role="alert" hidden></p>
+        <button class="primary-button" type="submit" id="auth-submit">Create account</button>
+        <button class="quiet-button" type="button" id="auth-back">Back</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ App ============ -->
+  <main class="app" id="app" hidden>
+    <header class="app-header">
+      <div>
+        <p class="kicker"><span id="kicker-kind">Your shelf</span><span id="kicker-date"></span></p>
+        <h1 id="page-title">Books</h1>
+        <p class="subtitle" id="page-subtitle"></p>
+      </div>
+      <button class="icon-button" type="button" id="settings-button" aria-label="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </header>
+
+    <button class="guest-banner" type="button" id="guest-banner" hidden>
+      <strong>You're using a guest account.</strong>
+      <span>Create an account to keep your ratings on every device.</span>
+    </button>
+
+    <section class="summary" id="summary" aria-label="Overview"></section>
+
+    <div class="toolbar">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="search" placeholder="Search books" autocomplete="off" aria-label="Search">
+      </label>
+      <label class="sort">
+        <span class="visually-hidden">Sort</span>
+        <select id="sort">
+          <option value="recent">Newest</option>
+          <option value="high">Highest rated</option>
+          <option value="low">Lowest rated</option>
+          <option value="title">A–Z</option>
+          <option value="year">Year</option>
+        </select>
+      </label>
+    </div>
+    <div class="chips" id="filters" role="group" aria-label="Show"></div>
+
+    <p class="status-line" id="status-line" role="status" hidden></p>
+    <section class="items" id="items" aria-live="polite"></section>
+  </main>
+
+  <button class="fab" type="button" id="add-button" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    <span class="fab-label" id="add-label">Add book</span>
+  </button>
+
+  <nav class="app-tabs" id="tabs" aria-label="Type" hidden>
+    <button type="button" data-kind="book"><span data-icon="book"></span>Books</button>
+    <button type="button" data-kind="movie"><span data-icon="movie"></span>Movies</button>
+    <button type="button" data-kind="play"><span data-icon="play"></span>Plays</button>
+  </nav>
+
+  <!-- ============ Add / edit ============ -->
+  <dialog class="sheet" id="editor" aria-labelledby="editor-title">
+    <form method="dialog" id="editor-form" novalidate>
+      <header class="sheet-header">
+        <button type="button" class="sheet-text-button" data-close>Cancel</button>
+        <h2 id="editor-title">Add a book</h2>
+        <button type="submit" class="sheet-text-button strong" id="editor-save">Save</button>
+      </header>
+
+      <div class="sheet-body">
+        <div class="title-row">
+          <div class="cover-slot" id="cover-slot"></div>
+          <div class="title-fields">
+            <label class="field">
+              <span>Title</span>
+              <input type="text" id="f-title" maxlength="200" autocomplete="off" required placeholder="Start typing a title">
+            </label>
+            <div class="suggestions" id="suggestions" role="listbox" hidden></div>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <label class="field grow">
+            <span id="f-creator-label">Author</span>
+            <input type="text" id="f-creator" maxlength="200" autocomplete="off">
+          </label>
+          <label class="field year">
+            <span>Year</span>
+            <input type="number" id="f-year" inputmode="numeric" min="1" max="3000">
+          </label>
+        </div>
+
+        <div class="segmented" id="f-status" role="radiogroup" aria-label="Status">
+          <button type="button" role="radio" data-status="done" aria-checked="true">Read it</button>
+          <button type="button" role="radio" data-status="want" aria-checked="false">Want to read</button>
+        </div>
+
+        <div class="done-only">
+          <div class="rating-field">
+            <span class="field-label">Your rating</span>
+            <div class="star-input" id="f-rating" role="slider" tabindex="0" aria-label="Rating" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-valuetext="Not rated"></div>
+            <span class="rating-readout" id="rating-readout">Tap a star</span>
+          </div>
+
+          <div class="field-row">
+            <label class="field grow">
+              <span id="f-date-label">Date finished</span>
+              <input type="date" id="f-date">
+            </label>
+            <label class="field grow play-only">
+              <span>Theater</span>
+              <input type="text" id="f-venue" maxlength="200" placeholder="e.g. Richard Rodgers Theatre">
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Your thoughts</span>
+            <textarea id="f-review" rows="4" maxlength="5000" placeholder="What did you think?"></textarea>
+          </label>
+
+          <label class="toggle-row">
+            <span>
+              <strong>Favorite</strong>
+              <small>Show it in your favorites</small>
+            </span>
+            <input type="checkbox" id="f-favorite" role="switch">
+          </label>
+        </div>
+
+        <p class="form-error" id="editor-error" role="alert" hidden></p>
+        <button type="button" class="danger-button" id="editor-delete" hidden>Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============ Settings ============ -->
+  <dialog class="sheet" id="settings" aria-labelledby="settings-title">
+    <div>
+      <header class="sheet-header">
+        <span></span>
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" class="sheet-text-button strong" data-close>Done</button>
+      </header>
+      <div class="sheet-body">
+        <section class="settings-section">
+          <h3>Account</h3>
+          <p class="account-line" id="account-line"></p>
+          <form id="upgrade-form" class="upgrade-form" hidden novalidate>
+            <p class="muted">Create an account to keep your ratings. Everything you've added stays.</p>
+            <label class="field"><span>Email</span><input type="email" id="upgrade-email" autocomplete="email" required></label>
+            <label class="field"><span>Password</span><input type="password" id="upgrade-password" autocomplete="new-password" minlength="6" required placeholder="At least 6 characters"></label>
+            <p class="form-error" id="upgrade-error" role="alert" hidden></p>
+            <button class="primary-button" type="submit">Create account</button>
+          </form>
+          <button type="button" class="secondary-button" id="sign-out">Sign out</button>
+        </section>
+        <section class="settings-section">
+          <h3>Look</h3>
+          <div class="theme-options" id="theme-options" role="radiogroup" aria-label="Theme"></div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <div class="loading" id="loading" aria-hidden="true">
+    <img src="icons/ratings-192.png" width="64" height="64" alt="">
+  </div>
+</body>
+</html>
