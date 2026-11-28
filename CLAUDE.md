@@ -5,6 +5,11 @@ their own private ratings. Made for phones, works on computers too.
 
 - **Live site:** https://ethan-ratings.vercel.app
 - **Repo:** EthanTheK1ng/ratings-app. Vercel project `ratings` (team `ethan-7a81`).
+- **Deploying:** the Vercel project isn't linked to the repo, so a push alone
+  doesn't go live. After pushing `main`, deploy with the Vercel connector's
+  `create_deployment` (project `ratings`, target `production`, `gitSource`
+  github / EthanTheK1ng / ratings-app / ref `main`), then check the live files.
+  If the owner links the repo in Vercel (Settings > Git), pushes deploy by themselves.
 - **Database / auth:** Supabase project `edcmnuriwutqxprzhkhz`, the same one as
   the School Planner (EthanTheK1ng/planner-app), so planner accounts work here.
   It is shared with the owner's other apps: only touch `ratings_*` tables.
