@@ -43,9 +43,17 @@ their own private ratings. Made for phones, works on computers too.
   (`pilicense=any` for real posters), iTunes as a movie-poster backup. The
   picture follows the typed title until the person picks or removes one.
   Saved items without a picture get one on load (exact title matches only).
-- `sw.js`: service worker that saves cover pictures on the device (only
-  pictures, never the app files). `app.js` also preloads every cover when the
-  app opens, so tab switches are instant.
+- Sharper pictures: books use Open Library's `-L` size; movies prefer the
+  iTunes poster (600x900) for the same title and year, because Wikipedia only
+  keeps ~250px movie posters. `hiRes()` upgrades older saved addresses when
+  shown, and `sharpenPosters()` swaps saved Wikipedia movie posters for iTunes
+  ones (a few per visit). iTunes returns nothing to cloud test machines and
+  Wikipedia rate-limits them, so tests fake both with `page.route` (match the
+  host at the start of the URL: picture addresses also appear in Supabase queries).
+- Loading screen: stays up until the ratings and every cover are loaded
+  (`waitForPictures`, gives up after 12s), with a "Loading pictures" count.
+  Covers fade in only once loaded. `sw.js` (service worker) saves cover
+  pictures on the device (only pictures, never the app files).
 
 ## Changing the database
 

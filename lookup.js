@@ -2,7 +2,9 @@
    - Books: Open Library (title, author, year and a cover picture).
    - Movies and plays: Wikipedia (title, year, director / playwright and the
      article's lead picture, which is usually the poster or show artwork).
-   - Movie posters: Apple's iTunes search, a backup when Wikipedia has none. */
+   - Movie posters: Apple's iTunes search. Wikipedia only keeps small movie
+     posters (about 250 pixels wide), so a sharper iTunes poster is used when
+     one matches the same title and year. */
 (function () {
     "use strict";
 
@@ -25,7 +27,7 @@
             title: doc.title,
             creator: (doc.author_name || []).slice(0, 2).join(", "),
             year: doc.first_publish_year || null,
-            cover: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : null
+            cover: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg` : null
         }));
     }
 
@@ -76,27 +78,37 @@
     // "The Hobbit!" -> "hobbit"
     const normal = text => String(text || "").toLowerCase().replace(/^(the|a|an)\s+/, "").replace(/[^a-z0-9]+/g, " ").trim();
 
-    // The best picture among search results for a typed title, or null.
+    // The search result whose picture best fits a typed title, or null.
     // strict: only a result whose title matches exactly (used for saved items).
-    function pickImage(results, title, { year = null, strict = false } = {}) {
+    function pickResult(results, title, { year = null, strict = false } = {}) {
         const want = normal(title);
         const candidates = results.filter(r => r.cover && (!year || !r.year || Math.abs(r.year - year) <= 1));
         const exact = candidates.find(r => normal(r.title) === want);
-        if (exact || strict) return exact?.cover || null;
+        if (exact || strict) return exact || null;
         const close = candidates.find(r => normal(r.title).startsWith(want) || want.startsWith(normal(r.title)));
-        return (close || candidates[0])?.cover || null;
+        return close || candidates[0] || null;
     }
+    const pickImage = (results, title, options) => pickResult(results, title, options)?.cover || null;
 
     // Finds a picture for a title. Never throws; null when there isn't one.
     async function findImage(kind, title, { year = null, strict = false, signal } = {}) {
         try {
             const results = await search(kind, title, signal);
-            const image = pickImage(results, title, { year: kind === "book" ? null : year, strict });
-            if (image || kind !== "movie") return image;
+            const found = pickResult(results, title, { year: kind === "book" ? null : year, strict });
+            if (kind !== "movie") return found?.cover || null;
+            // Movies: the sharper iTunes poster for the same film, else Wikipedia's.
+            if (found) return (await moviePoster(found.title, found.year || year)) || found.cover;
             return await moviePoster(title, year);
         } catch {
             return null;
         }
+    }
+
+    // The sharpest version of a saved picture's address (older saves used small sizes).
+    function hiRes(url) {
+        return String(url || "")
+            .replace(/^(https:\/\/covers\.openlibrary\.org\/b\/id\/\d+)-[SM]\.jpg$/, "$1-L.jpg")
+            .replace(/(\.mzstatic\.com\/.+)\/\d+x\d+bb\.(jpg|png|webp)$/, "$1/600x900bb.$2");
     }
 
     // A poster for a movie, or null. Never throws.
@@ -110,11 +122,11 @@
                 || (year ? null : results.find(r => normal(r.trackName) === normal(title)))
                 || null;
             const art = match?.artworkUrl100;
-            return art ? art.replace(/\/\d+x\d+bb\./, "/400x600bb.") : null;
+            return art ? art.replace(/\/\d+x\d+bb\./, "/600x900bb.") : null;
         } catch {
             return null;
         }
     }
 
-    window.RatingsLookup = { search, findImage, pickImage, moviePoster, parseDescription, cleanTitle };
+    window.RatingsLookup = { search, findImage, pickImage, pickResult, moviePoster, hiRes, parseDescription, cleanTitle };
 })();

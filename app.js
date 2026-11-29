@@ -97,27 +97,61 @@
         box.style.setProperty("--c2", c2);
         const url = item.cover_url || item.cover;
         if (url) {
-            const img = el("img", { src: url, alt: "", decoding: "async", referrerpolicy: "no-referrer" });
-            img.addEventListener("error", () => img.remove());
+            const picture = loadPicture(url);
+            const src = picture.src;
+            // A picture that's already loaded shows at once; others fade in when ready,
+            // so a half-drawn picture never shows (the letter tile is there meanwhile).
+            const img = el("img", { src, alt: "", decoding: "async", referrerpolicy: "no-referrer", class: picture.ok ? "ready" : null });
+            img.addEventListener("load", () => img.classList.add("ready"));
+            img.addEventListener("error", () => picture.ready.then(ok => {
+                if (ok && picture.src !== src) img.src = picture.src; else img.remove();
+            }));
             box.append(img);
         }
         return box;
     }
 
-    // Loads every cover picture (all three tabs) as soon as the app opens and keeps
-    // them in memory, so switching tabs shows them instantly. sw.js also saves them
-    // on the device, so the next time the app opens they're there right away.
-    const warmed = new Map();
-    function warmCovers() {
-        for (const item of state.items) {
-            const url = item.cover_url;
-            if (!url || warmed.has(url)) continue;
+    // Every cover picture, loaded once and kept in memory so it shows instantly
+    // anywhere in the app. sw.js also saves them on the device for next time.
+    // Each picture is asked for in its sharpest size; if that size doesn't exist,
+    // the saved address is used instead.
+    const pictures = new Map();
+    function loadPicture(url) {
+        if (pictures.has(url)) return pictures.get(url);
+        const picture = { src: RatingsLookup.hiRes(url), ok: false, img: null };
+        const attempt = src => new Promise(resolve => {
             const img = new Image();
             img.referrerPolicy = "no-referrer";
             img.decoding = "async";
-            img.src = url;
-            warmed.set(url, img);
-        }
+            img.onload = () => Promise.resolve(img.decode?.()).catch(() => {}).then(() => resolve(img));
+            img.onerror = () => resolve(null);
+            img.src = src;
+        });
+        picture.ready = attempt(picture.src)
+            .then(img => img || (picture.src !== url ? attempt(url).then(other => { if (other) picture.src = url; return other; }) : null))
+            .then(img => { picture.img = img; picture.ok = Boolean(img); return picture.ok; });
+        pictures.set(url, picture);
+        return picture;
+    }
+    function warmCovers() {
+        return state.items.filter(item => item.cover_url).map(item => loadPicture(item.cover_url));
+    }
+
+    // Loading screen: waits for every cover to be ready (or gives up after `ms`).
+    function waitForPictures(ms, showProgress) {
+        const list = [...new Set(warmCovers())];
+        const waiting = list.filter(picture => !picture.ok);
+        if (!waiting.length) return Promise.resolve();
+        let done = list.length - waiting.length;
+        const progress = () => {
+            if (!showProgress) return;
+            $("loading-fill").style.width = `${Math.round((done / list.length) * 100)}%`;
+            $("loading-text").textContent = `Loading pictures · ${done} of ${list.length}`;
+            $("loading").classList.add("has-progress");
+        };
+        progress();
+        const all = Promise.all(waiting.map(picture => picture.ready.then(() => { done++; progress(); })));
+        return Promise.race([all, new Promise(resolve => setTimeout(resolve, ms))]);
     }
 
     let toastTimer;
@@ -185,9 +219,29 @@
             write("ratings-cover-tried", JSON.stringify(tried));
             const image = await RatingsLookup.findImage(item.kind, item.title, { year: item.year, strict: true });
             const current = state.items.find(other => other.id === item.id);
-            if (!image || !current || current.cover_url) continue;
+            if (!image || !current || current.cover_url || !(await loadPicture(image).ready)) continue;
             const { data, error } = await db.from("ratings_items").update({ cover_url: image }).eq("id", item.id).is("cover_url", null).select().maybeSingle();
             if (error || !data) continue;
+            Object.assign(current, data);
+            saveCache();
+            render();
+        }
+    }
+
+    // Movies saved with Wikipedia's small poster get the sharper iTunes poster for
+    // the same film (same title and year), a few per visit.
+    async function sharpenPosters() {
+        let tried = {};
+        try { tried = JSON.parse(read("ratings-poster-tried") || "{}"); } catch { /* Start fresh. */ }
+        const small = state.items.filter(item => item.kind === "movie" && item.year && /wikimedia\.org\//.test(item.cover_url || "") && !tried[item.id]).slice(0, 10);
+        for (const item of small) {
+            tried[item.id] = 1;
+            write("ratings-poster-tried", JSON.stringify(tried));
+            const poster = await RatingsLookup.moviePoster(item.title, item.year);
+            if (!poster || !(await loadPicture(poster).ready)) continue;
+            const { data, error } = await db.from("ratings_items").update({ cover_url: poster }).eq("id", item.id).eq("cover_url", item.cover_url).select().maybeSingle();
+            const current = state.items.find(other => other.id === item.id);
+            if (error || !data || !current) continue;
             Object.assign(current, data);
             saveCache();
             render();
@@ -419,10 +473,12 @@
         editor.coverMode = "manual";
         hideSuggestions();
         drawCoverSlot();
-        if (editor.kind === "movie" && !editor.cover) {
+        // Movies: swap in the sharper iTunes poster for the same film when there is one.
+        if (editor.kind === "movie" && (result.year || !editor.cover)) {
             const wanted = editor.posterFor = `${result.title}|${result.year}`;
+            const before = editor.cover;
             RatingsLookup.moviePoster(result.title, result.year).then(url => {
-                if (url && editor.posterFor === wanted && $("editor").open) { editor.cover = url; drawCoverSlot(); }
+                if (url && editor.posterFor === wanted && editor.cover === before && $("editor").open) { editor.cover = url; drawCoverSlot(); }
             });
         }
     }
@@ -430,10 +486,18 @@
     // While the picture is automatic, show the best match for what's typed.
     function autoCover(results, query) {
         if (editor.coverMode !== "auto" || $("f-title").value !== query) return;
-        const image = RatingsLookup.pickImage(results, query);
-        if (image) {
-            editor.cover = image;
+        const found = RatingsLookup.pickResult(results, query);
+        if (found) {
+            editor.cover = found.cover;
             drawCoverSlot();
+            if (editor.kind === "movie" && found.year) {
+                const wanted = editor.posterFor = `auto|${query}`;
+                RatingsLookup.moviePoster(found.title, found.year).then(url => {
+                    if (!url || editor.posterFor !== wanted || editor.coverMode !== "auto" || $("f-title").value !== query) return;
+                    editor.cover = url;
+                    drawCoverSlot();
+                });
+            }
         } else if (editor.kind === "movie") {
             const wanted = editor.posterFor = `auto|${query}`;
             RatingsLookup.moviePoster(query.trim()).then(url => {
@@ -695,15 +759,23 @@
         $("app").hidden = false;
         $("tabs").hidden = false;
         $("add-button").hidden = false;
+        // The loading screen stays up until the ratings and all their pictures are ready
+        // (at most about 12 seconds, so a missing picture can't keep the app shut).
+        document.body.classList.add("is-loading");
+        loadSettings().catch(() => {});
         const cached = loadCache();
+        let fetched = false;
         if (cached) state.items = cached;
+        else fetched = await fetchItems().then(() => true, () => false);
+        await waitForPictures(12000, true);
         render();
         document.body.classList.remove("is-loading");
-        loadSettings().catch(() => {});
         try {
-            await fetchItems();
+            if (!fetched) await fetchItems();
             $("status-line").hidden = true;
-            setTimeout(() => fillMissingCovers().catch(() => {}), 800);
+            // Pictures for anything added on another device load before it's shown.
+            await waitForPictures(8000, false);
+            setTimeout(() => fillMissingCovers().then(sharpenPosters).catch(() => {}), 800);
         } catch {
             $("status-line").textContent = cached ? "Offline — showing what was saved on this device." : "Couldn't load your ratings. Check your internet and refresh.";
             $("status-line").hidden = false;
