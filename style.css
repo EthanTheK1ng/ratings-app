@@ -225,6 +225,17 @@ button.tile:active { transform: scale(.97); }
 .items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; }
 @media (min-width: 560px) { .items { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 820px) { .items { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 28px 20px; } }
+/* "Read" / "Want to read" shelves inside the grid. */
+.shelf-heading {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin: 0 0 -8px;
+  font-family: var(--serif); font-size: 22px; font-weight: 700; letter-spacing: -.01em;
+}
+.shelf-heading::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
+.shelf-heading ~ .shelf-heading { margin-top: 14px; }
+.shelf-count {
+  display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 8px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--line); font-family: var(--sans); font-size: 13px; font-weight: 700; color: var(--text-3);
+}
 .card {
   display: grid; gap: 8px; align-content: start; width: 100%; padding: 0; border: 0; background: none; text-align: left;
   font: inherit; color: inherit; animation: card-in .3s ease both;

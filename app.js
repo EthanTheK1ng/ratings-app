@@ -271,10 +271,10 @@
         }, [label, el("span", { class: "chip-count", text: String(count) })])));
     }
 
-    function card(item) {
+    function card(item, { ribbon = true } = {}) {
         const k = KINDS[item.kind];
         const art = cover(item);
-        if (item.status === "want") art.append(el("span", { class: "cover-ribbon", text: k.want }));
+        if (item.status === "want" && ribbon) art.append(el("span", { class: "cover-ribbon", text: k.want }));
         if (item.favorite) art.append(el("span", { class: "fav-mark", html: ICONS.heart, role: "img", "aria-label": "Favorite" }));
         const meta = [item.creator, item.year].filter(Boolean).join(" · ");
         const foot = el("div", { class: "card-foot" });
@@ -287,6 +287,18 @@
                 foot
             ])
         ]);
+    }
+
+    // "All" shows what you've rated first, then a separate "Want to …" shelf.
+    function sections(list) {
+        const k = KINDS[state.kind];
+        const heading = (text, count) => el("h2", { class: "shelf-heading" }, [text, el("span", { class: "shelf-count", text: String(count) })]);
+        const done = list.filter(item => item.status !== "want");
+        const want = list.filter(item => item.status === "want");
+        const nodes = [];
+        if (done.length) nodes.push(heading(k.doneWord[0].toUpperCase() + k.doneWord.slice(1), done.length), ...done.map(item => card(item)));
+        if (want.length) nodes.push(heading(k.want, want.length), ...want.map(item => card(item, { ribbon: false })));
+        return nodes;
     }
 
     function emptyState() {
@@ -310,7 +322,7 @@
         renderSummary();
         renderFilters();
         const list = visibleItems();
-        $("items").replaceChildren(...(list.length ? list.map(card) : [emptyState()]));
+        $("items").replaceChildren(...(list.length ? (state.filter === "all" ? sections(list) : list.map(item => card(item))) : [emptyState()]));
         document.body.classList.toggle("is-empty", ofKind().length === 0);
         $("sort").value = state.sort;
     }
